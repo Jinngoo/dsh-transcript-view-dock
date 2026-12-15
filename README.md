@@ -23,69 +23,97 @@ Pins the Work details switcher under the composer so Compact / Standard / Detail
 - 点选即写 Host 设置 `ui-chat.transcriptView`，会话里的显示立刻变化（Chat 读的是同一个 Host 设置段）。
 - **设置页原来的那一行保持不动**：本插件只是给同一个偏好加了随身入口，没有搬走或隐藏它。
 
-## 安装
+## 兼容性
 
-已发布到 npm：
+| 本仓库版本 | 声明兼容的 DSH | 说明 |
+|---|---|---|
+| **0.2.0（当前源码）** | `^0.3.0-rc.2` | 已对照 0.3.0-rc.2 源码与运行时核对；`client.js` 无需改动，只更新了 engines / 版本 / 测试 / README |
+| 0.1.x（npm 上已发布） | `^0.2.0-rc.1` | 只适用于 0.2.x；**不支持 0.3**，会被新版 `engines.dsh` 校验以 `incompatible-version` 拒绝 |
+
+`engines.dsh` 是 DSH 判定插件兼容性的唯一依据（声明了它就不再检查 `@deepseek-ai/dsh*` peer）；
+含预发布版本的匹配规则下 `^0.3.0-rc.2` 覆盖 0.3.0-rc.2 及之后的 0.3.x，排除 0.4.0。
+
+## 安装（本地源码，DSH 0.3）
+
+当前 0.2.0 只存在于本地源码；npm 上的 `@jinngoo/dsh-transcript-view-dock@latest` 仍是 0.1.2（只兼容 0.2），
+**不要**用 `dsh plugin add @jinngoo/dsh-transcript-view-dock` 安装 npm 版本。请以本地目录 / `link:` 接入 profile：
 
 ```bash
-dsh plugin --profile <profile> add @jinngoo/dsh-transcript-view-dock
+# 克隆后从工作区目录安装；本地目录安装以 link: 方式直接跑工作区代码
+git clone git@github.com:Jinngoo/dsh-transcript-view-dock.git
+dsh plugin --profile <profile> add <克隆目录的绝对路径>
 ```
 
-或在 DSH 会话里用 `plugin_manager`：
-
-```
-action: install_bundle
-target: @jinngoo/dsh-transcript-view-dock@latest
-```
-
-装完**刷新页面**（新的 Client 包需要重新加载 Web 资产）。卸载：
+或在 profile 的 `package.json` 里用 `link:` 指向本目录（本地目录安装直接链接工作区，`files` 不裁剪它）。
+装完 / 改完源码后**刷新页面**（新的 Client 产物需要重新加载 Web 资产；只改了 `client.js` 也需刷新或重载插件）。
+卸载：
 
 ```bash
 dsh plugin --profile <profile> remove @jinngoo/dsh-transcript-view-dock
-```
-
-### 本地开发安装
-
-克隆后从工作区目录安装（`link:` 安装直接跑工作区的代码，改完刷新页面即可）：
-
-```bash
-git clone git@github.com:Jinngoo/dsh-transcript-view-dock.git
-dsh plugin --profile <profile> add <克隆目录的绝对路径>
 ```
 
 ## 机制（为什么这么写）
 
 ### 值走 ui-chat 的 Host 设置段，不另存一份
 
-`ctx.configForms.get('ui-chat')` 是 Client 侧公共 Service，按命名空间共享**同一个** `ConfigForm`
-实例。所以本控件和设置页那一行：
+`ctx.configForms.get('ui-chat')` 是 Client 侧公共 Service（`packages/client/ui-settings/src/client/config-form.ts:284-293`
+按命名空间缓存同一个 `ConfigForm` 实例）。所以本控件和设置页那一行：
 
-- 共用一个写队列与同一套 revision 栅栏（`ConfigForm.mutate` 内部串行 + 最新 revision），
+- 共用一个写队列与同一套 revision 栅栏（`ConfigFormController.mutate`，同文件 `:129-148`：串行 + 最新 revision），
   两边同时改不会互相覆盖；
-- 宿主拒绝写入时会由同一个实例自动回读，本控件跟着回退；
+- 宿主拒绝写入时会由同一个实例自动回读（同文件 `:135-137,150-155`），本控件跟着回退；
 - 外部改动（设置页、onboarding 写同一段）会通过 `subscribe` 到达本控件，按钮上的档位自动跟随。
 
-取值规则与 ui-chat 的 `TranscriptViewPolicy` 对齐：
+`ui-chat` 是 Host 设置命名空间：Host 以 Loader 条目 id 作为 namespace（`packages/settings/settings/src/index.ts:317,329`），
+而 `ui-chat` 条目的 Config schema（`packages/client/ui-chat/src/index.ts:32-38`）里 `transcriptView` 仍是
+`compact / standard / detailed / verbose` 加旧值 `normal / expanded` 的 union（`ui-chat/src/chat-settings.ts:36,45,48,51-53,88-95`）。
+
+### 取值规则
 
 | 保存值 | 显示 |
 |---|---|
-| `compact` / `standard` / `detailed` / `verbose` | 原样 |
-| `normal`、`expanded`（旧世代） | 读作 `detailed`，且**不再写回** |
-| 缺失 / 认不出来 | Web 默认 `detailed`；桌面默认 `standard`（`'dshDesktop' in globalThis`） |
+| `compact` / `standard` / `detailed` / `verbose` | 原样（`chat-settings.ts:36,77`） |
+| `normal`、`expanded`（旧世代） | 读作 `detailed`，且**不再写回**（`ui-chat/src/client/transcript-view.ts:72-74`） |
+| 缺失 / 认不出来 / snapshot 还在 loading | Web 默认 `detailed`（`chat-settings.ts:56`）；桌面默认 `standard`（`ui-chat/src/client/apply.ts:191` 的 `'dshDesktop' in globalThis ? 'standard' : DEFAULT_TRANSCRIPT_VIEW_MODE`） |
+
+设置页那一行仍由 `ui-chat/src/client/settings/TranscriptViewRow.tsx:35-40,77` 用同一组 `TRANSCRIPT_VIEW_MODES`
+渲染四个档位与相同文案（简洁 / 标准 / 详细 / 完全展开）。
 
 ### 只在 Host 真的服务 `ui-chat` 时出现
 
-注册走 `ctx.configForms.whileServed(['ui-chat'], …)`：命名空间没有被服务（例如换了组合、ui-chat 被禁用）
-时本控件不会挂出来——没有可写的地方，就不该有一个点了没反应的按钮。
+`ctx.configForms.whileServed(['ui-chat'], register)`（`config-form.ts:308-327`）：命名空间没有被服务（例如换了组合、
+ui-chat 被禁用）时 `register` 不会被调用，本控件不会挂出来；namespace 消失时 `whileServed` 会调用返回的 disposer。
+0.3 的语义与旧版一致（仍是同步 watch + 返回 disposer），本包用法不变。
 
 ### 只读与失败
 
-- 「设置」文档不可写（`ConfigFormSnapshot.writable === false`）时按钮 `disabled`，`title` 说明原因。
-- 点选先做一次乐观更新，`form.set()` 返回 `false`（宿主拒绝）或 reject（传输失败）时回退到宿主现值。
+- `ConfigFormSnapshot` 在 0.3.0-rc.2 的结构是
+  `{ status: 'loading' | 'ready' | 'unavailable', value, base, user, revision, writable }`
+  （`config-form-types.ts:8-31`）；本控件只消费 `value` 与 `writable`。
+- 「设置」文档不可写（`writable === false`，也包括首次 load 完成前）时按钮 `disabled`，`title` 说明原因；
+  `status !== 'ready'` 时 `value` 为 `undefined`，档位回落到平台默认（不崩、不写回）。
+- 点选先做一次乐观更新，`form.set('transcriptView', mode)` 返回 `false`（宿主拒绝或 skipped）或 reject（传输失败）
+  时回退到宿主现值（`config-form-types.ts:56-65` 的契约；实现 `config-form.ts:109-111,129-148`）。
+
+### dock 槽位与模块装载（0.3.0-rc.2 核对）
+
+- `window.__ModuleLoader__.load({ id, factory })` 仍是当前客户端模块加载格式（`packages/client/modules/src/client/system.ts:252-282`；
+  `packages/util/package-manifest/src/client-module.ts:49-58`），官方模板同样手写这一格式。
+- `conversation.composer.dock` 仍是 `kind: 'list', scope: 'session'` 的槽（`ui-conversation/src/client/contract/slots.ts:325,694`），
+  渲在输入框卡片下方（`ui-conversation/src/client/skeleton/InputBar.tsx:602-607`）；`ctx.slots.inject` 回调返回 disposer、
+  `ctx.slots.register({ name, id, order, locale }, Component)` 的选项仍有效（`packages/client/ui-renderer/src/client/registry.ts:228-290`；
+  `packages/client/ui-slots/src/client/index.ts:818-824,884-892,1219-1266`）。
+- `locale.register(ns, locale, dict)` / `locale.bind(ns)` 的签名未变（`packages/client/locale/src/client/index.ts:403-468`），
+  运行中 `cordis_inspect` 的 client `Service.listService` 也列出了这两种重载。
+- `package.json` 的 `dsh.client` 仍是 `platform` / `inject` / `immediately` / 可选 `external`
+  （`packages/util/package-manifest/src/types.ts:87-100`），`exports["./client"]` 提供 `default` 即可
+  （`packages/client/modules/src/index.ts:221-232,940-956`）；本包无需改 manifest 结构。
 
 ### 不碰宿主 DOM / 样式
 
-按钮、菜单、图标都是自带元素，颜色只用 `--dsw-alias-*` / `--dsw-elevation-*` 主题 token；
+按钮、菜单、图标都是自带元素，颜色只用 `--dsw-alias-*` / `--dsw-elevation-*` 主题 token（0.3.0-rc.2 的
+`ui-theme/src/styles/design-platform.css`、`gradient-shadow-text.css` 均仍在，如 `--dsw-alias-label-tertiary` 在
+`design-platform.css:265`、`--dsw-menu-backdrop-filter` 在 `gradient-shadow-text.css:20`）；
 不读宿主选择器，宿主改版最多掉样式，不会崩渲染。
 
 ## 边界与取舍
@@ -96,21 +124,34 @@ dsh plugin --profile <profile> add <克隆目录的绝对路径>
 - 宿主若把 `ui-chat` 的字段名 `transcriptView` 改掉，本插件会读不到值并回落到默认档，
   写入也会被宿主 schema 拒绝（不会崩）；改 `client.js` 顶部的 `SETTINGS_FIELD` 即可。
 - 旧值 `normal` / `expanded` 只做读映射，不写回；界面不会提供这两个档位。
+- 宿主若新增档位（如第五档），本插件菜单不会自动列出；需同步 `MODES` 与字典。
 
-## 验证
+## 验证（0.2.0 / DSH 0.3.0-rc.2）
 
-已做（0.1.0）：
-
-- `plugin_manager install_bundle` → `application: applied`，无 `warnings`。
-- 安装后**当前已连接页面**里立即出现该登记项（无需重启 Host）：
-  `conversation.composer.dock` 的 occupants = `transcript-view(order:-1)`、`activity(0)`、`usage(1)`、
-  `conversation-width(10)`，`active: true`。
-- `tests/client-render.check.mjs`：用真实 `client.js` + 真 React 做 SSR 与状态机检查，29 项全部通过——
-  模块 id、槽位/id/order、默认渲染（图标 + `详细`、`aria-label`/`title` 完整语义、菜单收起）、
-  点选写入 `ui-chat.transcriptView`、外部改动跟随、旧值映射、拒绝/失败回退、不可写时 disabled。
-- 未做：视觉与真实点击的浏览器截图验证（本会话没有浏览器控制），需要人眼确认一次。
+- `node tests/client-render.check.mjs`：真实 `client.js` + 真 React 19.3.1（与运行中的 Web 外壳一致；DSH 0.2.3-alpha.2
+  起客户端运行在 React 19，见 `docs/upgrade-guide/v0.2.3-alpha.2/react-19-client-runtime/guide.zh.md`）+ 假 ctx / 假 ConfigForm，
+  SSR 与状态机检查 **46 项全部通过**：模块 id 与注册格式、inject、槽位/id/order/locale、zh/en 字典、默认渲染、
+  点选写入 `ui-chat.transcriptView`、外部改动跟随、旧值 `normal`/`expanded` 映射、拒绝/失败回退、不可写时 disabled、
+  `status=loading` 回落、`whileServed` 未服务时不挂载、Desktop/Web 缺省档位。
+- 运行时只读核对（`cordis_inspect`，未改 profile）：`Runtime.getVersion` → `0.3.0-rc.2`；
+  `Slots.listSubTree(root="conversation.composer.dock")` → `available: true`、`kind: list`、`scope: session`，
+  当前 occupants 只有宿主 `activity(order 0)` / `usage(order 1)`（旧 npm 版插件被 engines 拒绝未加载）。
+- 未做：真实 profile 里 link 安装后的浏览器点击 / 视觉截图验证（本任务不改 profile）。
 
 ## 变更记录
+
+> 0.1.x 条目中的源码行号与验证针对当时的 0.2.x 版本，仅作历史记录。
+
+### 0.2.0
+
+- **兼容性**：`engines.dsh` `^0.2.0-rc.1` → `^0.3.0-rc.2`，版本 `0.1.2` → `0.2.0`；面向 DSH 0.3.0-rc.2。
+- **`client.js` 无需改动**：对照 0.3.0-rc.2 源码逐项核对 `conversation.composer.dock`、`slots.inject/register`
+  （含 `locale`）、`locale.register/bind`、`configForms.whileServed/get`、snapshot 结构、`form.set` 语义、
+  `ui-chat.transcriptView` 四档与旧值映射、Web 默认 detailed / Desktop 默认 standard，全部仍成立；运行行为与旧版一致。
+- **测试**：`tests/client-render.check.mjs` 从 React 18 改为 React 19（旧 harness 在本机 checkout 已找不到
+  `react-dom@18`）；补 `locale` 选项、zh/en 字典、`whileServed` 未服务、`status=loading`、`expanded` 旧值、
+  Desktop/Web 缺省档位等断言（29 → 46 项）。
+- **README**：安装说明改为本地源码 / `link:` 兼容 0.3；机制与验证补 0.3.0-rc.2 源码行号。
 
 ### 0.1.1
 
