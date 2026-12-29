@@ -6,7 +6,7 @@
  * 运行：node tests/client-render.check.mjs
  *       DSH_CHECKOUT=<checkout 根目录> 可覆盖默认的 E:/Work/Git/deepseek-harness
  *
- * 针对 DSH 0.3.0-rc.2 的契约：
+ * 针对 DSH 0.4.0-rc.1 的契约：
  *  - 模块装载：window.__ModuleLoader__.load({ id, factory })；plugin.inject = ['slots','locale','configForms']。
  *  - 槽位：conversation.composer.dock 是 list 槽，登记带自己的 id / order / locale 命名空间。
  *  - 本地化：locale.register(ns, 'zh'|'en', dict) 与 locale.bind(ns)。
@@ -14,7 +14,8 @@
  *    snapshot = { status: 'loading'|'ready'|'unavailable', value, writable, … }；
  *    set('transcriptView', mode) 返回 Promise<boolean>（false=宿主拒绝，reject=传输失败）。
  *  - 四档仍是 compact/standard/detailed/verbose；旧值 normal/expanded 读作 detailed，不写回；
- *    缺省 Web=detailed、Desktop=standard（与 ui-chat TranscriptViewPolicy 一致）。
+ *    缺省 Web=detailed、Desktop=standard（与 ui-chat TranscriptViewPolicy 一致）；
+ *    0.4 的 ChatSettings 还带 collapseTiming / foldedReplies / linkOpening 等字段，本插件只读写 transcriptView。
  */
 import { createRequire } from 'node:module'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -48,7 +49,18 @@ const check = (ok, label, detail) => {
  * 在新沙箱里装载一次真实 client.js 并 apply，返回插件对象、登记项、假 Host 设置段与操作函数。
  * @param {{ served?: boolean, desktop?: boolean, value?: object, writable?: boolean }} [options]
  */
-function boot({ served = true, desktop = false, value = { transcriptView: 'detailed', performanceUsage: 'detailed' }, writable = true } = {}) {
+function boot({
+  served = true,
+  desktop = false,
+  value = {
+    transcriptView: 'detailed',
+    collapseTiming: 'completion',
+    foldedReplies: 'all',
+    performanceUsage: 'detailed',
+    linkOpening: 'sidebar',
+  },
+  writable = true,
+} = {}) {
   const settings = {
     value: { ...value },
     writable,
@@ -214,7 +226,7 @@ check(settings.writes.length === 1, '旧值不会被写回', JSON.stringify(sett
 publishHostValue({ transcriptView: 'expanded' })
 check(store.get().mode === 'detailed', '旧值 expanded 也读作 detailed')
 
-// 0.3.0-rc.2 的 ConfigFormSnapshot 带 status：尚未收到首个接受值时 value 为 undefined，回落到 Web 默认。
+// 0.4.0-rc.1 的 ConfigFormSnapshot 带 status：尚未收到首个接受值时 value 为 undefined，回落到 Web 默认。
 settings.status = 'loading'
 settings.value = undefined
 republish()
@@ -254,10 +266,10 @@ check(unserved.registry.formGetCalls.length === 0, 'ui-chat 未被服务时不�
 check(unserved.registry.slotInjections.length === 0, 'ui-chat 未被服务时不注册槽位')
 
 // ---- Desktop 缺省值：没有 transcriptView 保存值时用 standard ---------------------------------
-const desktop = boot({ desktop: true, value: { performanceUsage: 'detailed' } })
+const desktop = boot({ desktop: true, value: { collapseTiming: 'completion', foldedReplies: 'all', performanceUsage: 'detailed', linkOpening: 'sidebar' } })
 const desktopHtml = desktop.render()
 check(desktopHtml.includes('>标准<'), 'Desktop 缺省档位是 standard', desktopHtml.match(/>[^<]+<\/span>/)?.[0])
-const webless = boot({ value: { performanceUsage: 'detailed' } })
+const webless = boot({ value: { collapseTiming: 'completion', foldedReplies: 'all', performanceUsage: 'detailed', linkOpening: 'sidebar' } })
 check(webless.render().includes('>详细<'), 'Web 缺省档位是 detailed')
 
 if (failures.length > 0) {
