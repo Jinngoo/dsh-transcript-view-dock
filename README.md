@@ -195,3 +195,9 @@ ui-chat 被禁用）时 `register` 不会被调用，本控件不会挂出来；
 ### 0.1.0
 
 - 首个版本：dock 最左侧的「工作步骤展示」快捷切换（紧凑按钮 + 四档菜单），读写 `ui-chat.transcriptView`。
+
+## 许可
+
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE)
+
+本项目采用 **MIT + No Capture License（MITNC-1.1）**，属于 source-available（非 OSI 开源）许可证。完整条款见 [LICENSE](LICENSE)。
